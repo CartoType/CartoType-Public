@@ -8,11 +8,14 @@ FindDialog::FindDialog(QWidget* aParent):
     {
     m_ui->setupUi(this);
     m_ui->findText->setFocus();
-    m_find_param.MaxObjectCount = 64;
 
+    // Install event filters once in the constructor.
+    m_ui->findText->installEventFilter(this);
+    m_ui->findList->installEventFilter(this);
+
+    m_find_param.MaxObjectCount = 64;
     // Exclude boundaries, minor admin areas, railway platforms and bus stops.
     m_find_param.Condition = "@feature_type notin { 'bou', 'aae', 'aaf', 'aag', 'aah', 'aai', 'aaj', 'plf', 'bsp' }";
-
     m_find_param.StringMatchMethod = CartoType::StringMatchMethod(CartoType::StringMatchMethodFlag::Prefix,
                                                                   CartoType::StringMatchMethodFlag::FoldAccents,
                                                                   CartoType::StringMatchMethodFlag::FoldCase,
@@ -31,10 +34,6 @@ void FindDialog::Set(CartoType::Framework& aFramework)
     CartoType::RectFP view;
     m_framework->GetView(view,CartoType::CoordType::Map);
     m_find_param.Location = CartoType::Geometry(view,CartoType::CoordType::Map);
-
-    // Install an event filter to intercept up and down arrow events and use them to move between the line editor and the list box.
-    m_ui->findText->installEventFilter(this);
-    m_ui->findList->installEventFilter(this);
 
     PopulateList(m_ui->findText->text());
     }
@@ -100,24 +99,41 @@ bool FindDialog::eventFilter(QObject* aWatched,QEvent* aEvent)
 
 void FindDialog::PopulateList(const QString& aText)
     {
+    if (!m_framework)
+        return;
+
+    const uint64_t cur_gen = ++m_find_generation;
+
     if (aText.isEmpty())
         {
-        std::unique_lock<std::mutex> lock(m_map_object_group_array_mutex);
         m_map_object_group_array->clear();
-        lock.unlock();
         SetListStrings();
         return;
         }
 
     CartoType::String text;
     text.Set(aText.utf16());
-
-    auto find_callback = [this](std::unique_ptr<CartoType::MapObjectGroupArray> aMapObjectGroupArray)
+    if (!text.Length())
         {
-        std::unique_lock<std::mutex> lock(m_map_object_group_array_mutex);
-        m_map_object_group_array = std::move(aMapObjectGroupArray);
-        lock.unlock();
+        m_map_object_group_array->clear();
         SetListStrings();
+        return;
+        }
+
+    // Shared pointer allows safe capture in a copyable functor if needed by Qt,
+    // though Qt 6 QMetaObject::invokeMethod supports move-only lambdas directly.
+    auto find_callback = [this, cur_gen](std::unique_ptr<CartoType::MapObjectGroupArray> aMapObjectGroupArray)
+        {
+        // Marshal the result onto the GUI thread safely tied to 'this' QObject's lifetime.
+        QMetaObject::invokeMethod(this, [this, cur_gen, group_array = std::move(aMapObjectGroupArray)]() mutable
+                                  {
+                                  // Ignore stale results if a newer search (or empty string clear) happened since.
+                                  if (cur_gen != m_find_generation)
+                                      return;
+
+                                  m_map_object_group_array = std::move(group_array);
+                                  SetListStrings();
+                                  }, Qt::QueuedConnection);
         };
 
     // Find up to 64 items starting with the current text.
@@ -128,32 +144,25 @@ void FindDialog::PopulateList(const QString& aText)
     if (m_ui->symbols->isChecked())
         param.StringMatchMethod -= CartoType::StringMatchMethodFlag::IgnoreSymbols;
 
-    if (text.Length())
-        m_framework->FindAsync(find_callback,param,true);
-    else
-        m_map_object_group_array->clear();
-
-    // Put them in the list.
-    SetListStrings();
+    m_framework->FindAsync(find_callback,param,true);
     }
 
 void FindDialog::SetListStrings()
     {
-    /*
-    Note on locks: not trying the lock, but setting it unconditionally, causes a deadlock; I don't know why.
-    It may be because the find thread is blocked in a wait().
-    */
-    std::unique_lock<std::mutex> lock(m_map_object_group_array_mutex,std::defer_lock);
-    if (!lock.try_lock())
-        return;
-
+    // Always runs on the GUI thread now! Suppress textChanged feedback while rebuilding the list.
+    m_lock++;
     m_ui->findList->clear();
-    for (const auto& cur_group : *m_map_object_group_array)
+    if (m_map_object_group_array)
         {
-        QString qs;
-        qs.setUtf16(cur_group.Name.Data(),(int)cur_group.Name.Length());
-        m_ui->findList->addItem(qs);
+        for (const auto& cur_group : *m_map_object_group_array)
+            {
+            auto qs = QString::fromUtf16(reinterpret_cast<const char16_t*>(cur_group.Name.Data()),
+                                         qsizetype(cur_group.Name.Length()));
+            m_ui->findList->addItem(qs);
+            }
         }
+    UpdateMatch();
+    m_lock--;
     }
 
 void FindDialog::UpdateMatch()

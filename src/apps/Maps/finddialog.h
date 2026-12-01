@@ -2,7 +2,6 @@
 
 #include <QDialog>
 #include <cartotype.h>
-#include <mutex>
 
 namespace Ui
     {
@@ -38,7 +37,7 @@ class FindDialog: public QDialog
     CartoType::Framework* m_framework = nullptr;
     CartoType::FindParam m_find_param;
     std::unique_ptr<CartoType::MapObjectGroupArray> m_map_object_group_array = std::make_unique<CartoType::MapObjectGroupArray>();
-    std::mutex m_map_object_group_array_mutex;
+    uint64_t m_find_generation = 0; // Guards against out-of-order async callbacks
     int m_list_box_index = -1;
     int m_lock = 0;
     };

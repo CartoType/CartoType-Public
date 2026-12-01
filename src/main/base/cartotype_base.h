@@ -1033,6 +1033,20 @@ constexpr int32_t KScaledDegree = 65536 * 32;
 constexpr double KScaledDegreesToMetres = KDegreesToMetres / 2097152.0;
 /** Number of map units per projected meter. Map units are used for the coordinates of map objects. */
 constexpr int32_t KMapUnitsPerMeter = 32;
+/** Number of map units per projected meter. Map units are used for the coordinates of map objects. */
+constexpr double KMapUnitsPerMeterDouble = 32.0;
+/** Number of projected meters per map unit. Map units are used for the coordinates of map objects. */
+constexpr double KMetersPerMapUnitDouble = 1.0 / 32.0;
+
+[[nodiscard]] inline PointFP MapMetersToMapCoordinates(const PointFP aPointInMapMeters)
+    {
+    return { aPointInMapMeters.X * KMapUnitsPerMeterDouble, aPointInMapMeters.Y * KMapUnitsPerMeterDouble };
+    }
+
+[[nodiscard]] inline PointFP MapCoordinatesToMapMeters(const PointFP aPointInMapCoords)
+    {
+    return { aPointInMapCoords.X * KMetersPerMapUnitDouble, aPointInMapCoords.Y * KMetersPerMapUnitDouble };
+    }
 
 /**
 Finds the great-circle distance in metres, assuming a spherical earth, between two lat-long points in degrees.

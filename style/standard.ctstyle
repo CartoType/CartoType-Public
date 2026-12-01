@@ -651,7 +651,7 @@ For more information see http://www.cartotype.com.
                 duplicate='1000m,512pt' glow='white' glowWidth='7%,0.5pt' priority='1'/>
         </condition>
 
-        <scale max='40000000'>
+        <scale min='10000000' max='40000000'>
             <condition exp='@feature_type="riv" and @sub_type gt 0 and @sub_type lt 6'>
                 <line width='30m,0.8pt'/>
                 <condition exp='@size gt 1cm'>
@@ -941,8 +941,8 @@ For more information see http://www.cartotype.com.
         </layer>
     </scale>
     <scale max='40000'>
-        <layer name='routerelation'>
-            <condition exp='@feature_type in { "hik", "wlk" }'>
+        <layer name='routerelation/'>
+            <condition exp='@feature_type in { "hik", "wlk", "snr" }'>
                 <macro ref='routerelation-label' color='ncsgreen'/>
             </condition>
             <condition exp='@feature_type = "cyr"'>
